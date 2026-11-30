@@ -1,6 +1,7 @@
 """Export typed failure facts, never raw logs or publishable release evidence."""
 
 import json
+import math
 import os
 import pathlib
 import re
@@ -154,6 +155,195 @@ def native_facts(record):
     return result
 
 
+PHASE_MARKERS = {
+    "packageSetupActivity": re.compile(
+        r"(?im)^(?:Hit:|Get:|Ign:|Err:)\d+ |^Reading package lists|"
+        r"^Building dependency tree|^Preparing to unpack |^Unpacking |^Setting up "
+    ),
+    "browserDownloadActivity": re.compile(
+        r"(?im)^Downloading (?:Chromium|Chrome for Testing|WebKit|Firefox|FFMPEG)\b"
+    ),
+    "fetchErrorActivity": re.compile(
+        r"(?im)^E: Failed to fetch |^W: Failed to fetch |"
+        r"^Error: Download failed|^Error: Request to .* timed out"
+    ),
+}
+
+
+def setup_phase_facts(paths, environment):
+    """Fixed observations only. Never include output text or its digest."""
+    streams = {}
+    observed = dict.fromkeys(PHASE_MARKERS, False)
+    complete = True
+    for suffix in ["stdout", "stderr"]:
+        name = "privileged-setup/fixed-browser-setup." + suffix
+        if name not in paths:
+            streams[suffix] = {"present": False, "status": "unknown"}
+            complete = False
+            continue
+        data = safe_read(paths[name])
+        fact = {"present": True, "bytes": len(data), "status": "unknown"}
+        streams[suffix] = fact
+        try:
+            text = data.decode("utf8")
+        except UnicodeError:
+            complete = False
+            continue
+        if SECRET.search(text) or any(
+            value in text for value in environment_secrets(environment)
+        ):
+            complete = False
+            continue
+        fact["status"] = "classified"
+        for key, marker in PHASE_MARKERS.items():
+            observed[key] = observed[key] or bool(marker.search(text))
+    result = {
+        key: True if value else False if complete else None
+        for key, value in observed.items()
+    }
+    if result["packageSetupActivity"] and result["browserDownloadActivity"]:
+        classification = "mixed-phase-markers-present"
+    elif result["browserDownloadActivity"]:
+        classification = "browser-download-markers-present"
+    elif result["packageSetupActivity"]:
+        classification = "package-setup-markers-present"
+    else:
+        classification = "unknown"
+    return {**result, "classification": classification, "streams": streams}
+
+
+SETUP_PHASES = ("dependency-preflight", "browser-download")
+SETUP_STATUSES = {
+    "installed",
+    "missing-or-unconfigured",
+    "unsupported",
+    "parse-or-command-error",
+    "timeout",
+    "not-started",
+    "failure",
+    "downloaded",
+}
+
+
+PREFLIGHT_CHECKS = ("package-status", "package-audit", "playwright-dependency-dry-run")
+
+
+def preflight_check_facts(record):
+    """Parent phase identity must already have passed phase_facts binding."""
+    checks = record.get("checks")
+    if checks is None:
+        return {"status": "unknown"}
+    try:
+        require(isinstance(checks, list) and 0 < len(checks) <= len(PREFLIGHT_CHECKS))
+        require(all(isinstance(check, dict) for check in checks))
+        require(
+            [check.get("name") for check in checks]
+            == list(PREFLIGHT_CHECKS[: len(checks)])
+        )
+        selected = []
+        for check in checks:
+            native = check.get("native")
+            require(isinstance(native, dict))
+            require(type(native.get("rc")) is int and -255 <= native["rc"] <= 255)
+            require(
+                all(type(native.get(key)) is bool for key in ("timeout", "interrupted"))
+            )
+            for field, flag in (
+                ("cleanup", "groupAbsent"),
+                ("descendants", "allAbsent"),
+            ):
+                require(isinstance(native.get(field), dict))
+                require(type(native[field].get(flag)) is bool)
+            facts = native_facts(native)
+            healthy = (
+                native["rc"] == 0
+                and not native["timeout"]
+                and not native["interrupted"]
+                and not facts["errorPresent"]
+                and not facts["receiptWriteErrorPresent"]
+                and facts["cleanup"].get("groupAbsent") is True
+                and facts["descendants"].get("allAbsent") is True
+                and not any(
+                    value
+                    for key, value in facts["cleanup"].items()
+                    if key != "groupAbsent"
+                )
+                and not any(
+                    value
+                    for key, value in facts["descendants"].items()
+                    if key != "allAbsent"
+                )
+            )
+            selected.append(
+                {
+                    "check": check["name"],
+                    "status": "native-success" if healthy else "native-not-success",
+                    "native": facts,
+                }
+            )
+        return {"status": "valid", "checks": selected}
+    except (ValueError, KeyError, TypeError):
+        return {"status": "unknown"}
+
+
+def phase_facts(record, phase, state):
+    require(record.get("schema") == 1 and type(record["schema"]) is int)
+    require(record.get("phase") == phase)
+    require(isinstance(record.get("status"), str))
+    require(record["status"] in SETUP_STATUSES)
+    allowed = (
+        SETUP_STATUSES - {"downloaded"}
+        if phase == "dependency-preflight"
+        else {
+            "downloaded",
+            "parse-or-command-error",
+            "timeout",
+            "not-started",
+            "failure",
+        }
+    )
+    require(record["status"] in allowed)
+    expected = {
+        "QUALIFICATION_HEAD": state["head"],
+        "GITHUB_SHA": state.get("hostHead"),
+        "GITHUB_RUN_ID": state["run"],
+        "GITHUB_RUN_ATTEMPT": state["attempt"],
+    }
+    require(isinstance(expected["GITHUB_SHA"], str))
+    require(bool(re.fullmatch(r"[a-f0-9]{40}", expected["GITHUB_SHA"])))
+    require(record.get("identity") == expected)
+    result = {"phase": phase, "status": record["status"], "identityMatched": True}
+    if "elapsedSeconds" in record:
+        elapsed = record["elapsedSeconds"]
+        require(type(elapsed) in (float, int))
+        require(math.isfinite(elapsed) and 0 <= elapsed <= 390)
+        result["elapsedSeconds"] = elapsed
+    if record["status"] == "not-started":
+        require(record.get("native") is None)
+    else:
+        require(isinstance(record.get("native"), dict))
+        result["native"] = native_facts(record["native"])
+    if phase == "dependency-preflight":
+        result["checkOutcomes"] = preflight_check_facts(record)
+    return result
+
+
+def typed_setup_results(paths, state):
+    prefix = "privileged-setup/"
+    return {
+        "schema": 1,
+        "phaseOrder": list(SETUP_PHASES),
+        "phases": {
+            phase: nested_receipt(
+                paths,
+                prefix + phase + ".json",
+                lambda record, selected=phase: phase_facts(record, selected, state),
+            )
+            for phase in SETUP_PHASES
+        },
+    }
+
+
 def setup_results(paths):
     prefix = "privileged-setup/"
     return {
@@ -234,6 +424,8 @@ def export(source, destination, environment):
                 item["streams"][suffix] = {"bytes": len(data)}
         if name == "hosted-browser-install-once":
             item["setupResults"] = setup_results(paths)
+            item["typedSetupResults"] = typed_setup_results(paths, state)
+            item["setupPhaseFacts"] = setup_phase_facts(paths, environment)
         output["stages"].append(item)
     encoded = (json.dumps(output, indent=2) + "\n").encode()
     text = encoded.decode()
