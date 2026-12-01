@@ -14,11 +14,11 @@ export default defineConfig(
   {
     // tsconfig.json includes JS and MJS with checkJs, so the project service
     // can type it.
-    files: ['**/*.{js,mjs}'],
+    files: ['**/*.{js,mjs,d.ts}'],
     extends: [
       ...tseslint.configs.recommendedTypeChecked,
       ...tseslint.configs.strictTypeChecked
-    ].map((config) => ({ ...config, files: ['**/*.{js,mjs}'] })),
+    ].map((config) => ({ ...config, files: ['**/*.{js,mjs,d.ts}'] })),
     languageOptions: {
       parserOptions: { projectService: true }
     }
