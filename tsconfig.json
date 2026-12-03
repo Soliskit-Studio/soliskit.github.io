@@ -8,7 +8,12 @@
     "moduleResolution": "nodenext",
     "skipLibCheck": true,
     "strict": true,
-    "types": ["node"]
+    "types": ["node"],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true
   },
   "include": ["**/*.js", "*.mjs", "types/**/*.d.ts"],
   "exclude": ["node_modules"]
