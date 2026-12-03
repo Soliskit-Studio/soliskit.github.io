@@ -6,7 +6,7 @@
     "node": "26.13.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=30000 test/*.test.js",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.json"
