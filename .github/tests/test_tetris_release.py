@@ -1,5 +1,6 @@
 """Proposed receiver boundaries. Not executed during source preparation."""
 
+import base64
 import copy
 import importlib.util
 import os
@@ -273,6 +274,64 @@ class ReceiverChecks(unittest.TestCase):
                         receiver.compose()
             finally:
                 os.chdir(old)
+
+
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
+
+
+def delivery_report(drop=None, status="expected"):
+    tests = []
+    for project in receiver.SCREENSHOT_PROJECTS:
+        for scope in receiver.SCREENSHOT_SCOPES:
+            for name in receiver.SCREENSHOT_NAMES:
+                tests.append((project, scope, name))
+    if drop:
+        tests.remove(drop)
+    specs = []
+    for project, scope, name in tests:
+        specs.append(
+            {
+                "title": f"{name} {scope} [APP-2]",
+                "tests": [
+                    {
+                        "projectName": project,
+                        "status": status,
+                        "results": [
+                            {
+                                "attachments": [
+                                    {
+                                        "name": name,
+                                        "contentType": "image/png",
+                                        "body": PNG,
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    return {"suites": [{"suites": [{"specs": specs}]}]}
+
+
+class ScreenshotCensus(unittest.TestCase):
+    def test_twelve_screenshots_collected(self):
+        found = receiver.collect_screenshots(delivery_report())
+        self.assertEqual(len(found), 12)
+
+    def test_missing_screenshot_refused(self):
+        report = delivery_report(drop=("desktop", "/", "built-offline"))
+        with self.assertRaises(ValueError):
+            receiver.collect_screenshots(report)
+
+    def test_failed_test_screenshot_refused(self):
+        with self.assertRaises(ValueError):
+            receiver.collect_screenshots(delivery_report(status="unexpected"))
+
+    def test_suite_failures_refused(self):
+        stats = {"expected": 1, "skipped": 0, "unexpected": 1, "flaky": 0}
+        with self.assertRaises(ValueError):
+            receiver.suite_stats({"stats": stats})
 
 
 if __name__ == "__main__":

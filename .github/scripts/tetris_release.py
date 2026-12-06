@@ -1,5 +1,6 @@
 """Proposed receiver. Data validation only until explicitly invoked by its workflow."""
 
+import base64
 import hashlib
 import json
 import os
@@ -109,81 +110,142 @@ def resolve():
     )
 
 
-def package():
-    root = pathlib.Path("tetris-source")
-    evidence = pathlib.Path(os.environ["QUALIFICATION_EVIDENCE"])
-    require(
-        not (evidence / "QUALIFICATION_INVALIDATED.json").exists(),
-        "qualification invalidated",
-    )
-    native = json.loads((evidence / "supervisor.json").read_text())
-    require(
-        native["verdict"]
-        == "NATIVE_SOURCE_AND_BROWSER_RECEIPTS_ONLY_PENDING_RECONSTRUCTION_AND_PIXELS",
-        "native qualification incomplete",
-    )
-    require(not native["errors"], "native qualification errors")
-    require(native["sourceMode"] == "main", "not main qualification")
-    require(native["hostRepository"] == SITE, "wrong qualification host")
-    require(native["hostHead"] == os.environ["GITHUB_SHA"], "host revision changed")
-    require(str(native["run"]) == os.environ["GITHUB_RUN_ID"], "host run changed")
-    reports = json.loads((evidence / "validated-browser-receipts.json").read_text())
-    require(
-        reports["suites"]
-        == {
-            "source": {
-                "planned": 465,
-                "passed": 434,
-                "expectedFailed": 1,
-                "expected": 435,
-                "skipped": 30,
-            },
-            "delivery": {
-                "planned": 42,
-                "passed": 42,
-                "expectedFailed": 0,
-                "expected": 42,
-                "skipped": 0,
-            },
-        },
-        "browser census mismatch",
-    )
-    require(len(reports["screenshots"]) == 12, "screenshot census mismatch")
-    before = json.loads((evidence / "before-browser-product-binding.json").read_text())
-    after = json.loads((evidence / "after-browser-product-binding.json").read_text())
-    require(before == after, "built files changed while tested")
+def dist_inventory():
+    root = pathlib.Path("tetris-source/dist")
     actual = {}
-    for file in (root / "dist").rglob("*"):
+    for file in root.rglob("*"):
         require(not file.is_symlink(), "symlink output")
         if file.is_dir():
             continue
         require(file.is_file(), "nonregular output")
-        actual[file.relative_to(root / "dist").as_posix()] = sha(file.read_bytes())
+        actual[file.relative_to(root).as_posix()] = sha(file.read_bytes())
     require(set(actual) == FILES, "unexpected distribution inventory")
-    require(actual == after["distOutputs"], "distribution differs from tested bytes")
-    request = json.loads(pathlib.Path("tetris-request.json").read_text())
-    require(native["head"] == request["source"], "tested source mismatch")
-    target = pathlib.Path("qualified-tetris")
-    target.mkdir()
+    return actual
+
+
+def inventory(name):
+    evidence = pathlib.Path(os.environ["QUALIFICATION_EVIDENCE"])
+    (evidence / (name + ".json")).write_text(json.dumps(dist_inventory()) + "\n")
+
+
+def inventory_before():
+    inventory("before")
+
+
+def inventory_after():
+    inventory("after")
+
+
+SUITES = {
+    "source": {"expected": 435, "skipped": 30},
+    "delivery": {"expected": 42, "skipped": 0},
+}
+SCREENSHOT_NAMES = ("built-offline", "persistent-offline")
+SCREENSHOT_PROJECTS = ("desktop", "iphone-14-pro-max", "iphone-14-pro-max-webkit")
+SCREENSHOT_SCOPES = ("/", "/nested/app/")
+
+
+def suite_stats(report):
+    stats = report["stats"]
+    require(not stats["unexpected"] and not stats["flaky"], "suite has failures")
+    return {"expected": stats["expected"], "skipped": stats["skipped"]}
+
+
+def walk_specs(suite):
+    yield from suite.get("specs", [])
+    for child in suite.get("suites", []):
+        yield from walk_specs(child)
+
+
+def collect_screenshots(report):
+    """Collect the PNG each built-delivery test attaches, with its identity."""
+    found = []
+    for top in report["suites"]:
+        for spec in walk_specs(top):
+            for test in spec["tests"]:
+                for result in test["results"]:
+                    for item in result.get("attachments", []):
+                        if item["name"] not in SCREENSHOT_NAMES:
+                            continue
+                        require(item["contentType"] == "image/png", "not a PNG")
+                        require(test["status"] == "expected", "screenshot test failed")
+                        if item.get("path"):
+                            data = pathlib.Path(item["path"]).read_bytes()
+                        else:
+                            data = base64.b64decode(item["body"])
+                        require(data[:8] == b"\x89PNG\r\n\x1a\n", "invalid PNG bytes")
+                        require(len(data) <= 8 * 1024 * 1024, "screenshot over cap")
+                        scope = (
+                            "/nested/app/" if "/nested/app/" in spec["title"] else "/"
+                        )
+                        found.append(
+                            {
+                                "project": test["projectName"],
+                                "scope": scope,
+                                "name": item["name"],
+                                "sha256": sha(data),
+                                "data": data,
+                            }
+                        )
+    identities = {(i["project"], i["scope"], i["name"]) for i in found}
+    require(len(found) == 12 and len(identities) == 12, "screenshot census mismatch")
+    require(
+        identities
+        == {
+            (project, scope, name)
+            for project in SCREENSHOT_PROJECTS
+            for scope in SCREENSHOT_SCOPES
+            for name in SCREENSHOT_NAMES
+        },
+        "screenshot census mismatch",
+    )
+    return sorted(found, key=lambda i: (i["project"], i["scope"], i["name"]))
+
+
+def package():
     import shutil
 
+    root = pathlib.Path("tetris-source")
+    evidence = pathlib.Path(os.environ["QUALIFICATION_EVIDENCE"])
+    before = json.loads((evidence / "before.json").read_text())
+    after = json.loads((evidence / "after.json").read_text())
+    require(before == after, "built files changed while tested")
+    require(set(after) == FILES, "unexpected distribution inventory")
+    require(dist_inventory() == after, "distribution differs from tested bytes")
+    source_report = json.loads((evidence / "source-report.json").read_text())
+    delivery_report = json.loads((evidence / "delivery-report.json").read_text())
+    suites = {
+        "source": suite_stats(source_report),
+        "delivery": suite_stats(delivery_report),
+    }
+    require(suites == SUITES, "browser census mismatch")
+    screenshots = collect_screenshots(delivery_report)
+    request = json.loads(pathlib.Path("tetris-request.json").read_text())
+    head = os.environ["QUALIFICATION_HEAD"]
+    require(head == request["source"], "tested source mismatch")
+    target = pathlib.Path("qualified-tetris")
+    target.mkdir()
     shutil.copytree(root / "dist", target / "dist")
-    shutil.copytree(evidence / "delivery", target / "delivery-proof")
+    proof = target / "delivery-proof"
+    proof.mkdir()
+    listing = []
+    for item in screenshots:
+        (proof / (item["sha256"] + ".png")).write_bytes(item["data"])
+        listing.append({k: item[k] for k in ("project", "scope", "name", "sha256")})
+    (proof / "report.json").write_text(json.dumps(listing, indent=2) + "\n")
     manifest = {
         "schema": 1,
-        "source": native["head"],
+        "source": head,
         "tetrisRun": request["tetrisRun"],
         "siteRun": os.environ["GITHUB_RUN_ID"],
         "siteHead": os.environ["GITHUB_SHA"],
         "siteRepository": SITE,
-        "files": actual,
-        "suites": reports["suites"],
-        "screenshots": reports["screenshots"],
+        "files": after,
+        "suites": suites,
+        "screenshots": listing,
         "pixelInspection": "PENDING_EXTERNAL_REVIEW",
     }
     (target / "qualification.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    for name in ("inputs.json", "release.json"):
-        shutil.copyfile(root / ".release-evidence" / name, target / name)
 
 
 def validate_site_run(run, number):
@@ -258,8 +320,6 @@ def unpack():
                 entry.filename
                 in {
                     "qualification.json",
-                    "inputs.json",
-                    "release.json",
                     "delivery-proof/report.json",
                 }
                 or entry.filename in {"dist/" + file for file in FILES}
@@ -333,6 +393,8 @@ if __name__ == "__main__":
 
     actions = {
         "resolve": resolve,
+        "inventory-before": inventory_before,
+        "inventory-after": inventory_after,
         "package": package,
         "select-artifact": select_artifact,
         "unpack": unpack,

@@ -42,8 +42,8 @@ jobs:
       - uses: actions/setup-python@v6
       - run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
       - run: python3 -m pip install ruff==0.17.4
-      - run: ruff check .github/scripts/tetris_release.py .github/scripts/failure_diagnostics.py .github/scripts/install_browser_packages.py .github/tests
-      - run: ruff format --check .github/scripts/tetris_release.py .github/scripts/failure_diagnostics.py .github/scripts/install_browser_packages.py .github/tests
+      - run: ruff check .github/scripts/tetris_release.py .github/tests
+      - run: ruff format --check .github/scripts/tetris_release.py .github/tests
 
   qualify:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.site_qualification_run == ''
@@ -72,36 +72,53 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 26.13.0
+          node-version-file: tetris-source/package.json
           package-manager-cache: false
-      - name: Install the pinned browser operating-system packages
-        run: python3 .github/scripts/install_browser_packages.py tetris-source/.github/offline-current/browser-dependencies.json
-      - name: Run the reviewed owned qualification on exact main source
+      - name: Install the locked dependencies
+        working-directory: tetris-source
+        run: |
+          npm install --global npm@12.2.0
+          npm ci --ignore-scripts
+      - name: Build the distribution
+        working-directory: tetris-source
+        run: npm run build
+      - name: Install the Playwright browsers
+        working-directory: tetris-source
+        run: |
+          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium webkit; then
+              exit 0
+            fi
+            echo "install attempt $attempt failed; refreshing apt and retrying"
+            sudo apt-get update
+            sleep 15
+          done
+          exit 1
+      - name: Record the built files before the browser tests
+        env:
+          QUALIFICATION_EVIDENCE: ${{ runner.temp }}/tetris-qualification
+        run: |
+          mkdir -p "$QUALIFICATION_EVIDENCE"
+          python3 .github/scripts/tetris_release.py inventory-before
+      - name: Run the source browser tests
         working-directory: tetris-source
         env:
-          GH_TOKEN: ${{ github.token }}
-          QUALIFICATION_HEAD: ${{ steps.request.outputs.source }}
-          QUALIFICATION_SOURCE_MODE: main
-          QUALIFICATION_EVIDENCE: ${{ runner.temp }}/tetris-qualification
-        run: python3 .github/offline-current/supervise.py
-      - name: Select safe failure diagnostics
-        if: failure()
-        id: diagnostics
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/tetris-qualification/source-report.json
+        run: node node_modules/playwright/cli.js test --config playwright.config.js --reporter=list,json --output test-results/source-current
+      - name: Run the built-delivery browser tests
+        working-directory: tetris-source
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/tetris-qualification/delivery-report.json
+        run: node node_modules/playwright/cli.js test --config playwright.delivery.config.js --reporter=list,json --output test-results/delivery-current
+      - name: Record the built files after the browser tests
         env:
           QUALIFICATION_EVIDENCE: ${{ runner.temp }}/tetris-qualification
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/failure_diagnostics.py "${{ runner.temp }}/failure-diagnostics"
-      - name: Retain failure diagnostics for three days
-        if: failure() && steps.diagnostics.outcome == 'success'
-        uses: actions/upload-artifact@v7
-        with:
-          name: failure-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/failure-diagnostics/
-          if-no-files-found: error
-          retention-days: 3
+        run: python3 .github/scripts/tetris_release.py inventory-after
       - name: Package the exact checked release and screenshot proofs
         env:
           QUALIFICATION_EVIDENCE: ${{ runner.temp }}/tetris-qualification
+          QUALIFICATION_HEAD: ${{ steps.request.outputs.source }}
         run: python3 .github/scripts/tetris_release.py package
       - uses: actions/upload-artifact@v7
         with:
