@@ -11,8 +11,8 @@ import urllib.request
 import zipfile
 
 API = "https://api.github.com"
-TETRIS = "soliskit/tetris-js"
-SITE = "soliskit/soliskit.github.io"
+TETRIS = "Soliskit-Studio/tetris-js"
+SITE = "Soliskit-Studio/soliskit.github.io"
 FILES = {
     "index.html",
     "sw.js",

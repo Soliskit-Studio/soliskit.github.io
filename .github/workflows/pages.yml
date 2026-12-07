@@ -36,10 +36,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       - run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
       - run: python3 -m pip install ruff==0.17.4
       - run: ruff check .github/scripts/tetris_release.py .github/tests
@@ -53,7 +53,7 @@ jobs:
     outputs:
       source: ${{ steps.request.outputs.source }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate exact trusted Tetris main run
@@ -63,14 +63,14 @@ jobs:
           REQUEST_SOURCE: ${{ inputs.tetris_sha }}
           REQUEST_RUN: ${{ inputs.tetris_test_run_id }}
         run: python3 .github/scripts/tetris_release.py resolve
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: soliskit/tetris-js
+          repository: Soliskit-Studio/tetris-js
           ref: ${{ steps.request.outputs.source }}
           path: tetris-source
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: tetris-source/package.json
           package-manager-cache: false
@@ -120,7 +120,7 @@ jobs:
           QUALIFICATION_EVIDENCE: ${{ runner.temp }}/tetris-qualification
           QUALIFICATION_HEAD: ${{ steps.request.outputs.source }}
         run: python3 .github/scripts/tetris_release.py package
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qualified-tetris-${{ github.run_id }}
           path: qualified-tetris/
@@ -135,11 +135,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@v6
-      - uses: actions/jekyll-build-pages@v1
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
         with:
           source: ./
           destination: ./site
@@ -161,7 +161,7 @@ jobs:
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
             --output artifact.zip \
-            "https://api.github.com/repos/soliskit/soliskit.github.io/actions/artifacts/$ARTIFACT_ID/zip"
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip"
       - name: Verify digest, safe archive inventory and exact pixel-review acknowledgment
         env:
           GH_TOKEN: ${{ github.token }}
@@ -177,10 +177,10 @@ jobs:
           set -euo pipefail
           sudo chown -R "$USER" site
           python3 .github/scripts/tetris_release.py compose
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-tetris-receipt-${{ github.run_id }}
           path: accepted-tetris/qualification.json
@@ -199,7 +199,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   held:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
