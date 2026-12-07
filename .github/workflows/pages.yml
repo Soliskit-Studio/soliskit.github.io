@@ -65,7 +65,7 @@ jobs:
         run: python3 .github/scripts/tetris_release.py resolve
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: soliskit/tetris-js
+          repository: Soliskit-Studio/tetris-js
           ref: ${{ steps.request.outputs.source }}
           path: tetris-source
           fetch-depth: 2
@@ -161,7 +161,7 @@ jobs:
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
             --output artifact.zip \
-            "https://api.github.com/repos/soliskit/soliskit.github.io/actions/artifacts/$ARTIFACT_ID/zip"
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip"
       - name: Verify digest, safe archive inventory and exact pixel-review acknowledgment
         env:
           GH_TOKEN: ${{ github.token }}
