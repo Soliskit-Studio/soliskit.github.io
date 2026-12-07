@@ -12,7 +12,7 @@ A checklist for change class, behavior and safeguards.
 * [ ] **Bug Fix:** app code is brought back in line with existing behavior. Which test failed before the fix?
 * [ ] **Intentional Change:** behavior is added, changed or removed. Which tests now check it?
 * [ ] **Clarification:** docs or comments now describe behavior the app already has. Which tests check it?
-* [ ] **No Class Needed:** no app code (`app/`) changes. The review questions still apply.
+* [ ] **No Class Needed:** no app code changes. The review questions still apply.
 
 ## Review questions
 
