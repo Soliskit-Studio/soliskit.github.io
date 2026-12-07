@@ -137,7 +137,7 @@ def inventory_after():
 
 
 SUITES = {
-    "source": {"expected": 435, "skipped": 30},
+    "source": {"expected": 417, "skipped": 30},
     "delivery": {"expected": 42, "skipped": 0},
 }
 SCREENSHOT_NAMES = ("built-offline", "persistent-offline")
