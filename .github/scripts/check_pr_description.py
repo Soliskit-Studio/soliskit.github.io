@@ -2,7 +2,7 @@
 
 import re
 
-QUESTIONS = ("Behavior", "Protection", "Description")
+QUESTIONS = ("Behavior", "Protection", "Gates", "Description")
 CLASSES = (
     "Refactor",
     "Bug Fix",
