@@ -37,39 +37,18 @@ def run(api, repo, number, template, event_sha, expected_sha=None):
             raise ValueError("Only this repository main branch is in scope.")
         head = pr["head"]["sha"]
         unique_open_pr(head)
-        paths = []
-        page = 1
-        while True:
-            files = api(
-                "GET",
-                prefix
-                + "/pulls/"
-                + str(number)
-                + "/files?per_page=100&page="
-                + str(page),
-            )
-            paths.extend(f["filename"] for f in files)
-            if len(files) < 100:
-                break
-            page += 1
-            if page > 30:
-                raise ValueError("Changed-file list exceeds supported 3000-file limit.")
-        # The API limits this list to 3000 files; do not silently certify a partial list.
-        if len(paths) != pr["changed_files"]:
-            raise ValueError("Incomplete or drifting changed-file list.")
         again = api("GET", prefix + "/pulls/" + str(number))
 
         def fields(p):
             return (
                 p["head"]["sha"],
                 p.get("body") or "",
-                p["changed_files"],
                 p["state"],
             )
 
         if fields(pr) != fields(again):
             raise ValueError("PR changed during read.")
-        return head, pr.get("body") or "", tuple(sorted(paths))
+        return head, pr.get("body") or ""
 
     # The publication target is frozen before anything is posted: the
     # operator's expected commit in recovery, otherwise the first
@@ -89,13 +68,13 @@ def run(api, repo, number, template, event_sha, expected_sha=None):
                 "description": "Checking the current description.",
             },
         )
-        head, body, paths = snapshot()
+        head, body = snapshot()
         if head != frozen:
             if expected_sha is not None:
                 raise ValueError("PR head differs from the expected commit.")
             raise ValueError("PR changed during read.")
-        errors = check(body, paths, template)
-        if snapshot() != (frozen, body, paths):
+        errors = check(body, template)
+        if snapshot() != (frozen, body):
             raise ValueError("PR changed before status publication.")
         api(
             "POST",
@@ -108,7 +87,7 @@ def run(api, repo, number, template, event_sha, expected_sha=None):
                 else "Required description fields are complete.",
             },
         )
-        if snapshot() != (frozen, body, paths):
+        if snapshot() != (frozen, body):
             raise ValueError("PR changed after status publication.")
         return errors
     except Exception:
