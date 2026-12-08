@@ -36,8 +36,11 @@ jobs:
           # closed mid-run) this step fails and the job fails closed. A first
           # fork PR failing here is a boundary event, not proof of attack -
           # investigate before any exception, and any exception is David's
-          # per-repo grant. TRUST BOUNDARY: the checker only READS git objects
-          # (rev-list / cat-file); PR content is never checked out or executed.
+          # per-repo grant. TRUST BOUNDARY: on pull_request the checkout above
+          # serves the PR merge tree and the verify step below runs the PR's
+          # own copy of the checker, so this workflow is self-certifying (see
+          # the header). The checker itself only READS git objects (rev-list /
+          # cat-file); no other PR file is executed.
           git fetch origin "refs/pull/${{ github.event.pull_request.number }}/head"
           # Bind the advertised ref to the event payload head (fails the step
           # on mismatch - fail closed).
