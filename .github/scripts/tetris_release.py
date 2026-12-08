@@ -366,6 +366,11 @@ def unpack():
         os.environ["PIXELS_REVIEWED"] == os.environ["SITE_QUALIFICATION_RUN"],
         "pixel review acknowledgment must name this exact site run",
     )
+    # The publisher named this exact run, so the receipt that is uploaded
+    # for the published release records that the screenshots were inspected.
+    manifest["pixelInspection"] = "ACKNOWLEDGED_BY_PUBLISHER"
+    manifest["pixelInspectionRun"] = os.environ["PIXELS_REVIEWED"]
+    (root / "qualification.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 def compose():
