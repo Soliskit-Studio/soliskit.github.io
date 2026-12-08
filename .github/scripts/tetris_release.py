@@ -7,6 +7,7 @@ import os
 import pathlib
 import re
 import stat
+import subprocess
 import urllib.request
 import zipfile
 
@@ -222,7 +223,15 @@ def package():
     screenshots = collect_screenshots(delivery_report)
     request = json.loads(pathlib.Path("tetris-request.json").read_text())
     head = os.environ["QUALIFICATION_HEAD"]
-    require(head == request["source"], "tested source mismatch")
+    tested = subprocess.run(
+        ["/usr/bin/git", "-C", "tetris-source", "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    require(tested.returncode == 0, "tested source revision unreadable")
+    built = revision(tested.stdout.strip())
+    require(head == request["source"] == built, "tested source mismatch")
     target = pathlib.Path("qualified-tetris")
     target.mkdir()
     shutil.copytree(root / "dist", target / "dist")
