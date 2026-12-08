@@ -1,0 +1,21 @@
+# Publish only the site files. Tooling, tests, scripts and the project docs
+# stay in the repository but are not built into the site. Setting exclude
+# replaces the Jekyll defaults, so those are listed again.
+exclude:
+  - .sass-cache
+  - .jekyll-cache
+  - gemfiles
+  - Gemfile
+  - Gemfile.lock
+  - node_modules
+  - vendor
+  - docs
+  - scripts
+  - test
+  - types
+  - eslint.config.mjs
+  - lefthook.yml
+  - package.json
+  - package-lock.json
+  - ruff.toml
+  - tsconfig.json
