@@ -268,11 +268,7 @@ jobs:
               continue
             fi
             git add package.json package-lock.json
-            git commit -m "Update $pkg to latest major
-
-            Why: new major version available (daily inventory)
-            How: exact pinned install $spec; installed version verified
-            Tags: None"
+            git commit -m "$(printf 'Update %s to latest major\n\nWhy: new major version available (daily inventory)\nHow: exact pinned install %s; installed version verified\nTags: None' "$pkg" "$spec")"
             if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
               echo "$BRANCH already exists on the remote; leaving it as it is"
             else
