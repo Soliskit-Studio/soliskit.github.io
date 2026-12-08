@@ -51,11 +51,15 @@ ARGS_NEW_REF = 4
 # A cat-file --batch header line is exactly "<sha> <type> <size>".
 CAT_FILE_HEADER_PARTS = 3
 
-# Agent-origin markers are refused in messages of admitted commits.
+# Agent-origin credit trailers are refused in messages of admitted commits.
+# Keep this list equal to the credit trailer check in Byline's
+# publication_gate.py so both checks accept and reject the same messages.
 MARKER_RE = re.compile(
-    r"co-authored-by|generated-with|noreply@anthropic|noreply@openai|"
-    r"\bclaude\b|\bcursor\b|\bcopilot\b|\bchatgpt\b|\U0001F916",
-    re.IGNORECASE,
+    r"(?:^|[\s;])"
+    r"(?:co[ -]?author(?:ed)?[ -]?by|claude[ -]?session|reviewed[ -]by|"
+    r"signed[ -]off[ -]by|acked[ -]by|tested[ -]by|assisted[ -]by|"
+    r"generated[ -]by)\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
