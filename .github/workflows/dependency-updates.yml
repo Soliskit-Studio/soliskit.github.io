@@ -36,6 +36,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: package.json
@@ -62,6 +64,8 @@ jobs:
         if: steps.pre.outputs.has_lock == 'true'
         id: tracka
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "David Solis"
@@ -90,7 +94,7 @@ jobs:
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
             echo "$BRANCH already exists on the remote; leaving it as it is"
           else
-            git push origin "$BRANCH"
+            .github/scripts/push-branch.sh "$BRANCH"
           fi
           git checkout -
 
@@ -138,6 +142,8 @@ jobs:
       - name: Track B - same-major direct updates past declared ranges (exact pins)
         if: steps.pre.outputs.has_lock == 'true' && hashFiles('direct-same-major.txt') != ''
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [ -s direct-same-major.txt ] || exit 0
@@ -200,13 +206,15 @@ jobs:
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
             echo "$BRANCH already exists on the remote; leaving it as it is"
           else
-            git push origin "$BRANCH"
+            .github/scripts/push-branch.sh "$BRANCH"
           fi
           git checkout -
 
       - name: Track C - one branch per major direct update (exact pins)
         if: steps.pre.outputs.has_lock == 'true' && hashFiles('direct-major.txt') != ''
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [ -s direct-major.txt ] || exit 0
@@ -272,7 +280,7 @@ jobs:
             if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
               echo "$BRANCH already exists on the remote; leaving it as it is"
             else
-              git push origin "$BRANCH"
+              .github/scripts/push-branch.sh "$BRANCH"
             fi
             git checkout -
           done < direct-major.txt
