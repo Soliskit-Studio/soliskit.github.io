@@ -10,7 +10,6 @@ exclude:
   - node_modules
   - vendor
   - docs
-  - scripts
   - test
   - types
   - eslint.config.mjs
