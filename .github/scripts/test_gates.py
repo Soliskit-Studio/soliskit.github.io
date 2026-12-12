@@ -13,6 +13,7 @@ from pathlib import Path
 import check_pr_description
 import check_pr_title
 import identity_check
+import run_check
 import run_title_check
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -269,6 +270,51 @@ class IdentityScript(unittest.TestCase):
             before = self.make_repo(directory)
             result = self.run_script(directory, before, "0" * 40)
         self.assertEqual(result.returncode, 0, result.stdout)
+
+
+class DescriptionAdapter(unittest.TestCase):
+    def check(self, body, expected_sha=None):
+        repo = "acme/repo"
+        head = "a" * 40
+        prefix = f"/repos/{repo}"
+        pr = {
+            "number": 7,
+            "state": "open",
+            "head": {"sha": head},
+            "base": {"ref": "main", "repo": {"full_name": repo}},
+            "body": body,
+        }
+        reads = {
+            f"{prefix}/pulls/7": pr,
+            f"{prefix}/pulls?state=open&per_page=100&page=1": [pr],
+        }
+        posts = []
+
+        def api(method, path, payload=None):
+            if method == "GET" and path in reads:
+                return reads[path]
+            if method == "POST" and path == f"{prefix}/statuses/{expected_sha or head}":
+                self.assertEqual(payload["context"], "PR description")
+                posts.append(payload["state"])
+                return {}
+            self.fail(f"Unexpected API call: {method} {path}")
+
+        if expected_sha is None:
+            errors = run_check.run(api, repo, 7, TEMPLATE, "b" * 40)
+            self.assertEqual(bool(errors), body == TEMPLATE)
+        else:
+            with self.assertRaisesRegex(ValueError, "differs from the expected commit"):
+                run_check.run(api, repo, 7, TEMPLATE, "b" * 40, expected_sha)
+        return posts
+
+    def test_complete_description_posts_success_to_current_head(self):
+        self.assertEqual(self.check(filled_body()), ["pending", "success"])
+
+    def test_untouched_template_posts_failure(self):
+        self.assertEqual(self.check(TEMPLATE), ["pending", "failure"])
+
+    def test_recovery_reports_head_drift_only_to_expected_commit(self):
+        self.assertEqual(self.check(filled_body(), "c" * 40), ["pending", "error"])
 
 
 if __name__ == "__main__":
