@@ -273,13 +273,13 @@ class IdentityScript(unittest.TestCase):
 
 
 class DescriptionAdapter(unittest.TestCase):
-    def check(self, body, expected_sha=None):
+    def check(self, body, expected_sha=None, *, state="open", error=None):
         repo = "acme/repo"
         head = "a" * 40
         prefix = f"/repos/{repo}"
         pr = {
             "number": 7,
-            "state": "open",
+            "state": state,
             "head": {"sha": head},
             "base": {"ref": "main", "repo": {"full_name": repo}},
             "body": body,
@@ -292,6 +292,8 @@ class DescriptionAdapter(unittest.TestCase):
 
         def api(method, path, payload=None):
             if method == "GET" and path in reads:
+                if state == "closed":
+                    self.assertEqual(path, f"{prefix}/pulls/7")
                 return reads[path]
             if method == "POST" and path == f"{prefix}/statuses/{expected_sha or head}":
                 self.assertEqual(payload["context"], "PR description")
@@ -299,11 +301,11 @@ class DescriptionAdapter(unittest.TestCase):
                 return {}
             self.fail(f"Unexpected API call: {method} {path}")
 
-        if expected_sha is None:
-            errors = run_check.run(api, repo, 7, TEMPLATE, "b" * 40)
+        if error is None:
+            errors = run_check.run(api, repo, 7, TEMPLATE, "b" * 40, expected_sha)
             self.assertEqual(bool(errors), body == TEMPLATE)
         else:
-            with self.assertRaisesRegex(ValueError, "differs from the expected commit"):
+            with self.assertRaisesRegex(ValueError, error):
                 run_check.run(api, repo, 7, TEMPLATE, "b" * 40, expected_sha)
         return posts
 
@@ -314,7 +316,18 @@ class DescriptionAdapter(unittest.TestCase):
         self.assertEqual(self.check(TEMPLATE), ["pending", "failure"])
 
     def test_recovery_reports_head_drift_only_to_expected_commit(self):
-        self.assertEqual(self.check(filled_body(), "c" * 40), ["pending", "error"])
+        self.assertEqual(
+            self.check(
+                filled_body(), "c" * 40, error="differs from the expected commit"
+            ),
+            ["pending", "error"],
+        )
+
+    def test_closed_pull_request_posts_error(self):
+        self.assertEqual(
+            self.check(filled_body(), state="closed", error="PR is not open"),
+            ["pending", "error"],
+        )
 
 
 if __name__ == "__main__":
