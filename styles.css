@@ -7,30 +7,58 @@
 }
 
 :root {
-  --background: #f5f5f7;
-  --card: #ffffff;
-  --text: #1d1d1f;
-  --text-secondary: #6e6e73;
-  --link: #0b5fff;
+  color-scheme: light dark;
+  --accent: #7c55ed;
+  --text-strong: light-dark(#302044, #f4edff);
+  --text: light-dark(#655674, #c5b7d6);
+  --text-dim: light-dark(#81708f, #a08fb8);
+  --rule: light-dark(rgba(48, 32, 68, 0.14), rgba(255, 255, 255, 0.12));
+  --card-bg: light-dark(rgba(255, 255, 255, 0.55), rgba(18, 8, 38, 0.5));
+  --card-border: light-dark(
+    rgba(255, 255, 255, 0.85),
+    rgba(255, 255, 255, 0.14)
+  );
+  --card-glow-light:
+    0 0 46px rgba(124, 85, 237, 0.35), 0 12px 34px rgba(48, 32, 68, 0.08);
+  --card-glow-dark:
+    0 0 60px rgba(124, 85, 237, 0.5), 0 0 160px rgba(124, 85, 237, 0.22);
+  --pill-bg: light-dark(#f6ebff, #dfccff);
+  --pill-text: light-dark(#58318e, #5b34a3);
+  --source: light-dark(#7a4db3, #bfa6e2);
+  --email: light-dark(#58318e, #d0c2e3);
+  --toggle-bg: light-dark(rgba(255, 255, 255, 0.6), rgba(18, 8, 38, 0.6));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #161618;
-    --card: #1e1e20;
-    --text: #f5f5f7;
-    --text-secondary: #a1a1a6;
-    --link: #6b9fff;
-  }
+[data-theme='light'] {
+  color-scheme: light;
 }
 
-* {
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  background: var(--background);
+  min-height: 100vh;
+  background-image:
+    radial-gradient(
+      ellipse 90% 55% at 50% -10%,
+      light-dark(rgba(255, 255, 255, 0.9), rgba(124, 85, 237, 0.22)) 0%,
+      light-dark(rgba(255, 255, 255, 0), rgba(124, 85, 237, 0)) 60%
+    ),
+    linear-gradient(
+      180deg,
+      light-dark(#f6f1fa, #211039) 0%,
+      light-dark(#efe8f6, #1b0d2f) 45%,
+      light-dark(#ece5f4, #140a23) 100%
+    );
+  background-attachment: fixed;
   color: var(--text);
   font-family:
     Inter,
@@ -39,63 +67,247 @@ body {
     'Segoe UI',
     sans-serif;
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
 .container {
-  max-width: 40rem;
+  max-width: 55rem;
   margin: 0 auto;
-  padding: 3rem 1.25rem;
+  padding: 4rem 1.5rem 3rem;
 }
 
-.header {
-  margin-bottom: 2rem;
+/* Header */
+
+.site-header {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 1.1rem;
+  margin-bottom: 4.5rem;
 }
 
-.header h1 {
-  margin: 0 0 0.5rem;
-  font-size: 2.25rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.header p {
+.wordmark {
   margin: 0;
-  color: var(--text-secondary);
-  font-size: 1.125rem;
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+
+/* Intro */
+
+.intro {
+  margin-bottom: 5.5rem;
+}
+
+.intro h1 {
+  margin: 0 0 1.6rem;
+  max-width: 22ch;
+  font-size: clamp(2rem, 5vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  color: var(--text-strong);
+}
+
+.lede {
+  margin: 0 0 0.9rem;
+  font-size: 1.06rem;
+}
+
+.lede-sub {
+  margin: 0;
+  font-size: 1.06rem;
+  color: var(--text-dim);
+}
+
+/* Sections */
+
+h2 {
+  margin: 0 0 1.7rem;
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+
+.projects {
+  margin-bottom: 6rem;
+}
+
+/* Cards */
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4.5rem;
+}
+
+@media (max-width: 46rem) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
 }
 
 .card {
-  background: var(--card);
+  position: relative;
+  border: 1px solid var(--card-border);
+  border-radius: 1.5rem;
+  padding: 0.9rem 0.9rem 1.8rem;
+  background: var(--card-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: var(--card-glow-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .card {
+    box-shadow: var(--card-glow-dark);
+  }
+}
+
+[data-theme='dark'] .card {
+  box-shadow: var(--card-glow-dark);
+}
+
+.card-media {
   border-radius: 1rem;
-  padding: 1.25rem 1.5rem;
-  margin-bottom: 1rem;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  overflow: hidden;
+  margin-bottom: 1.4rem;
 }
 
-.card h2 {
-  margin: 0 0 0.25rem;
-  font-size: 1.25rem;
-  font-weight: 600;
+.card-art {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.card p {
-  margin: 0;
-  color: var(--text-secondary);
+.card h3 {
+  margin: 0 1rem 0.4rem;
+  font-size: 1.13rem;
+  font-weight: 700;
+  color: var(--text-strong);
 }
+
+.card-desc {
+  margin: 0 1rem;
+  font-size: 0.94rem;
+}
+
+.card-rule {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 1.15rem 1rem 0.9rem;
+}
+
+.card-made {
+  margin: 0 1rem;
+  font-size: 0.84rem;
+  color: var(--text-dim);
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  margin: 1.3rem 1rem 0;
+}
+
+/* Links */
 
 a {
-  color: var(--link);
+  color: var(--source);
   text-decoration: none;
 }
 
 a:hover {
-  text-decoration: underline;
-}
-.card p a {
-  text-decoration: underline;
+  filter: brightness(1.15);
 }
 
-.card p a:focus-visible {
+a:focus-visible,
+button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.5rem 1.35rem;
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-weight: 600;
+  font-size: 0.94rem;
+}
+
+.button:hover {
+  filter: brightness(1.06);
+}
+
+.source {
+  font-weight: 500;
+  font-size: 0.94rem;
+}
+
+/* Contact */
+
+.contact {
+  margin-bottom: 4.5rem;
+}
+
+.contact p {
+  margin: 0;
+  font-size: 1.06rem;
+}
+
+.email {
+  color: var(--email);
+}
+
+/* Footer */
+
+.site-footer {
+  border-top: 1px solid var(--rule);
+  padding-top: 1.7rem;
+}
+
+.site-footer p {
+  margin: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+/* Theme toggle */
+
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 10;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--card-border);
+  background: var(--toggle-bg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease;
+}
+
+.theme-toggle[hidden] {
+  display: none;
+}
+
+.theme-toggle:hover {
+  transform: scale(1.08);
+}
+
+@media (max-width: 37.5rem) {
+  .container {
+    padding-top: 4.5rem;
+  }
 }

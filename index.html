@@ -6,7 +6,7 @@
     <title>Soliskit</title>
     <meta
       name="description"
-      content="Soliskit's portfolio: Pinto, Tetris, and every project Soliskit makes next."
+      content="Web development by David Solis. Web apps that open in a browser, with nothing to install."
     />
     <link rel="canonical" href="https://soliskit.com/" />
     <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="Soliskit" />
     <meta
       property="og:description"
-      content="Soliskit's portfolio: Pinto, Tetris, and every project Soliskit makes next."
+      content="Web development by David Solis. Web apps that open in a browser, with nothing to install."
     />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link
@@ -26,37 +26,237 @@
       crossorigin="anonymous"
     />
     <link rel="stylesheet" href="/styles.css" />
+    <!-- Applies a saved theme before first paint so the page does not flash the system theme. -->
+    <script>
+      try {
+        const saved = localStorage.getItem('theme')
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved)
+        }
+      } catch {
+        // Storage can be denied (private browsing); the system theme applies.
+      }
+    </script>
   </head>
   <body>
+    <button
+      type="button"
+      class="theme-toggle"
+      id="theme-toggle"
+      hidden
+    ></button>
     <div class="container">
-      <header class="header">
-        <h1>Soliskit</h1>
-        <p>
-          Soliskit's portfolio: Pinto, Tetris, and every project Soliskit makes
-          next.
-        </p>
+      <header class="site-header">
+        <p class="wordmark">soliskit</p>
       </header>
 
       <main>
-        <section class="card">
-          <h2>
-            <a href="https://github.com/Soliskit-Studio/pinto">Pinto</a>
-          </h2>
-          <p>Video calls run in the browser, with nothing to install.</p>
+        <section class="intro">
+          <h1>Web Development<br />by David Solis</h1>
+          <p class="lede">
+            I build web apps that open in a browser, with nothing to install.
+          </p>
+          <p class="lede-sub">Two projects you can try now.</p>
         </section>
 
-        <section class="card">
-          <h2>
-            <a href="https://github.com/Soliskit-Studio/tetris-js">Tetris</a>
-          </h2>
+        <section class="projects" aria-labelledby="projects-heading">
+          <h2 id="projects-heading">Projects</h2>
+          <div class="cards">
+            <article class="card">
+              <div class="card-media">
+                <svg
+                  class="card-art"
+                  viewBox="0 0 374 190"
+                  role="img"
+                  aria-label="Tetris pieces on a board"
+                >
+                  <rect width="374" height="190" fill="#130c29" />
+                  <g stroke="rgba(255, 255, 255, 0.05)" stroke-width="1">
+                    <path d="M33 0V190" />
+                    <path d="M66 0V190" />
+                    <path d="M99 0V190" />
+                    <path d="M132 0V190" />
+                    <path d="M165 0V190" />
+                    <path d="M198 0V190" />
+                    <path d="M231 0V190" />
+                    <path d="M264 0V190" />
+                    <path d="M297 0V190" />
+                    <path d="M330 0V190" />
+                    <path d="M363 0V190" />
+                  </g>
+                  <g fill="#f4a2c6">
+                    <rect x="206" y="14" width="28" height="28" rx="7" />
+                    <rect x="239" y="14" width="28" height="28" rx="7" />
+                    <rect x="173" y="146" width="28" height="28" rx="7" />
+                  </g>
+                  <g fill="#aa78e9">
+                    <rect x="206" y="47" width="28" height="28" rx="7" />
+                    <rect x="173" y="80" width="28" height="28" rx="7" />
+                    <rect x="173" y="113" width="28" height="28" rx="7" />
+                    <rect x="107" y="146" width="28" height="28" rx="7" />
+                    <rect x="140" y="146" width="28" height="28" rx="7" />
+                  </g>
+                  <g fill="#7fa7ed">
+                    <rect x="272" y="47" width="28" height="28" rx="7" />
+                    <rect x="272" y="80" width="28" height="28" rx="7" />
+                    <rect x="272" y="113" width="28" height="28" rx="7" />
+                    <rect x="206" y="146" width="28" height="28" rx="7" />
+                    <rect x="239" y="146" width="28" height="28" rx="7" />
+                    <rect x="272" y="146" width="28" height="28" rx="7" />
+                  </g>
+                </svg>
+              </div>
+              <h3>Tetris</h3>
+              <p class="card-desc">
+                Tetris in your browser. Play with a keyboard, touch or a game
+                controller.
+              </p>
+              <hr class="card-rule" />
+              <p class="card-made">
+                Made with plain JavaScript and the browser's canvas.
+              </p>
+              <p class="card-actions">
+                <a class="button" href="/tetris/">Play</a>
+                <a
+                  class="source"
+                  href="https://github.com/Soliskit-Studio/tetris-js"
+                  >Source</a
+                >
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-media">
+                <svg
+                  class="card-art"
+                  viewBox="0 0 374 190"
+                  role="img"
+                  aria-label="Two overlapping video call icons"
+                >
+                  <rect width="374" height="190" fill="#130c29" />
+                  <g stroke="rgba(255, 255, 255, 0.05)" stroke-width="1">
+                    <path d="M33 0V190" />
+                    <path d="M66 0V190" />
+                    <path d="M99 0V190" />
+                    <path d="M132 0V190" />
+                    <path d="M165 0V190" />
+                    <path d="M198 0V190" />
+                    <path d="M231 0V190" />
+                    <path d="M264 0V190" />
+                    <path d="M297 0V190" />
+                    <path d="M330 0V190" />
+                    <path d="M363 0V190" />
+                  </g>
+                  <rect
+                    x="116"
+                    y="38"
+                    width="72"
+                    height="72"
+                    rx="20"
+                    fill="#7c55ed"
+                  />
+                  <rect
+                    x="176"
+                    y="80"
+                    width="72"
+                    height="72"
+                    rx="20"
+                    fill="#607694"
+                  />
+                  <g fill="#ffffff">
+                    <rect x="136" y="66" width="26" height="17" rx="4" />
+                    <path d="M164 71 L177 63 L177 86 L164 78 Z" />
+                    <rect x="196" y="108" width="26" height="17" rx="4" />
+                    <path d="M224 113 L237 105 L237 128 L224 120 Z" />
+                  </g>
+                </svg>
+              </div>
+              <h3>Pinto</h3>
+              <p class="card-desc">
+                Video calls in your browser. Share a link, no install.
+              </p>
+              <hr class="card-rule" />
+              <p class="card-made">
+                Made with TypeScript and WebRTC. Calls usually go straight
+                between browsers.
+              </p>
+              <p class="card-actions">
+                <a class="button" href="https://meet.soliskit.com/">Open</a>
+                <a
+                  class="source"
+                  href="https://github.com/Soliskit-Studio/pinto"
+                  >Source</a
+                >
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section class="contact" aria-labelledby="contact-heading">
+          <h2 id="contact-heading">Contact</h2>
           <p>
-            The classic game, rebuilt for the browser.
-            <a href="https://soliskit.com/tetris/"
-              >Play it at soliskit.com/tetris</a
-            >.
+            Say hi:
+            <a class="email" href="mailto:hello@davidsolis.me"
+              >hello@davidsolis.me</a
+            >
           </p>
         </section>
       </main>
+
+      <footer class="site-footer">
+        <p>
+          &copy; <span id="year">2026</span> David Solis. All rights reserved.
+        </p>
+      </footer>
     </div>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        const root = document.documentElement
+        const toggle = document.getElementById('theme-toggle')
+        const year = document.getElementById('year')
+
+        // The page ships with a year; the visitor's current year replaces it.
+        if (year) year.textContent = String(new Date().getFullYear())
+
+        if (!(toggle instanceof HTMLButtonElement)) return
+
+        const query = window.matchMedia('(prefers-color-scheme: dark)')
+
+        function show(theme) {
+          toggle.textContent = theme === 'dark' ? '☀️' : '🌙'
+          toggle.setAttribute(
+            'aria-label',
+            theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+          )
+          toggle.hidden = false
+        }
+
+        // Without a saved choice, CSS follows the system setting; mirror it
+        // for the icon.
+        function currentTheme() {
+          return (
+            root.getAttribute('data-theme') ??
+            (query.matches ? 'dark' : 'light')
+          )
+        }
+
+        show(currentTheme())
+        query.addEventListener('change', () => {
+          if (!root.hasAttribute('data-theme')) show(currentTheme())
+        })
+
+        toggle.addEventListener('click', () => {
+          const next = currentTheme() === 'dark' ? 'light' : 'dark'
+          root.setAttribute('data-theme', next)
+          show(next)
+          try {
+            localStorage.setItem('theme', next)
+          } catch {
+            // Storage can be denied; the chosen theme still applies to this
+            // page, it just may not persist.
+          }
+        })
+      })
+    </script>
   </body>
 </html>
