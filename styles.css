@@ -299,7 +299,8 @@ button:focus-visible {
     background 0.2s ease;
 }
 
-.theme-toggle[hidden] {
+.theme-toggle[hidden],
+.theme-toggle svg[hidden] {
   display: none;
 }
 
