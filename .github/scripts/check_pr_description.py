@@ -12,7 +12,7 @@ CLASSES = (
 )
 
 
-def check(body, template):
+def check(body, changed_paths, template):
     errors = []
     # Proposed restricted grammar: do not certify Markdown whose presentation
     # can turn apparent fields into code or hidden HTML. Comments are ignored.
