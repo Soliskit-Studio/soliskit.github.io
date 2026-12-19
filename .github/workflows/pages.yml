@@ -1,9 +1,11 @@
 name: Pages
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_run:
+    workflows: [Test]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tetris_sha:
@@ -14,21 +16,22 @@ on:
         description: Successful trusted Tetris main test run
         type: string
         required: false
-      site_qualification_run:
-        description: Prior successful qualification in this website workflow
-        type: string
-        required: false
-      pixels_reviewed:
-        description: Exact site qualification run whose 12 screenshots were inspected
-        type: string
-        required: false
 
 permissions:
   contents: read
   actions: read
 
+# Only an eligible release can replace a pending release. Other Test
+# completions must not occupy the production concurrency group.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || format('pages-{0}', github.event_name) }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) ||
+    github.event_name == 'workflow_dispatch' && 'pages-tetris-qualification' ||
+    github.event_name == 'workflow_run' && github.run_attempt == '1' && github.ref == 'refs/heads/main' &&
+    github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.head_repository.id == github.repository_id &&
+    github.event.workflow_run.head_sha == github.sha && 'pages-release-main' ||
+    format('pages-ineligible-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +51,14 @@ jobs:
       - run: ruff format --check .github/scripts/tetris_release.py .github/tests
 
   qualify:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.site_qualification_run == ''
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.run_attempt == '1' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.id == github.repository_id &&
+      github.event.workflow_run.head_sha == github.sha))
     needs: receiver-checks
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -58,6 +68,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Verify the successful site Test belongs to this exact main commit
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/tetris_release.py verify-site-test
       - name: Validate exact trusted Tetris main run
         id: request
         env:
@@ -128,12 +143,12 @@ jobs:
           path: qualified-tetris/
           if-no-files-found: error
           retention-days: 7
-      - name: Record review boundary
-        run: echo 'Qualification receipts uploaded. Deployment is held until the 12 screenshots from this exact run are inspected and that run is selected for publication.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record screenshot evidence
+        run: echo 'The exact qualification and its 12 screenshots are attached to this run. Site main runs publish only after all checks pass. Tetris requests qualify without publishing.' >> "$GITHUB_STEP_SUMMARY"
 
   build:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.site_qualification_run != ''
-    needs: receiver-checks
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' && github.run_attempt == '1'
+    needs: [receiver-checks, qualify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -145,13 +160,12 @@ jobs:
         with:
           source: ./
           destination: ./site
-      - name: Validate the selected website qualification and artifact
+      - name: Validate this run and its exact qualification artifact
         id: accepted
         env:
           GH_TOKEN: ${{ github.token }}
-          SITE_QUALIFICATION_RUN: ${{ inputs.site_qualification_run }}
         run: python3 .github/scripts/tetris_release.py select-artifact
-      - name: Download only the selected same-repository artifact
+      - name: Download only this run's qualification artifact
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_ID: ${{ steps.accepted.outputs.artifact }}
@@ -164,12 +178,10 @@ jobs:
             --header 'Accept: application/vnd.github+json' \
             --output artifact.zip \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip"
-      - name: Verify digest, safe archive inventory and exact pixel-review acknowledgment
+      - name: Verify the platform digest and safe archive inventory
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_DIGEST: ${{ steps.accepted.outputs.digest }}
-          SITE_QUALIFICATION_RUN: ${{ inputs.site_qualification_run }}
-          PIXELS_REVIEWED: ${{ inputs.pixels_reviewed }}
         run: python3 .github/scripts/tetris_release.py unpack
       - name: Copy only the exact checked distribution to /tetris
         env:
@@ -189,24 +201,27 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.site_qualification_run != ''
-    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' && github.run_attempt == '1'
+    needs: [build, qualify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify Tetris main and then site main immediately before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUALIFICATION_HEAD: ${{ needs.qualify.outputs.source }}
+        run: python3 .github/scripts/tetris_release.py verify-current
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
-
-  held:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    needs: receiver-checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo 'Website source changed. The prior live site is unchanged. Qualify exact current Tetris main in this workflow, inspect its screenshots, then publish the exact website qualification run. No raw gameplay source is substituted.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record what needs post-publish visual review
+        run: echo 'After publication, inspect the 12 screenshots in the qualification artifact attached to this run. Visual review is still pending.' >> "$GITHUB_STEP_SUMMARY"

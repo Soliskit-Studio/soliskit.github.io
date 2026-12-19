@@ -257,6 +257,60 @@ def package():
     (target / "qualification.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
+def current_main(repository):
+    return revision(api(f"/repos/{repository}/commits/main")["sha"])
+
+
+def validate_site_test(run, jobs, source, number, attempt):
+    require(str(run["id"]) == number, "site Test run mismatch")
+    require(run["repository"]["full_name"] == SITE, "wrong site Test repository")
+    require(
+        run["head_repository"]["full_name"] == SITE, "wrong site Test head repository"
+    )
+    require(run["path"] == ".github/workflows/test.yml", "wrong site Test workflow")
+    require(
+        run["event"] == "push" and run["head_branch"] == "main", "not a site main push"
+    )
+    require(run["head_sha"] == source, "wrong site Test revision")
+    require(str(run["run_attempt"]) == attempt, "wrong site Test attempt")
+    require(
+        run["status"] == "completed" and run["conclusion"] == "success",
+        "site Test failed",
+    )
+    successful_gate(jobs, "test")
+
+
+def successful_gate(jobs, name):
+    matches = [job for job in jobs if job["name"] == name]
+    require(
+        len(matches) == 1 and matches[0]["conclusion"] == "success",
+        "required site gate missing or unsuccessful",
+    )
+
+
+def verify_site_test():
+    require(
+        os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "not an automatic site run"
+    )
+    require(
+        os.environ["GITHUB_REF"] == "refs/heads/main", "not the exact site main ref"
+    )
+    event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    triggering_run = event["workflow_run"]
+    source = revision(os.environ["GITHUB_SHA"])
+    require(
+        triggering_run["head_sha"] == source, "site Test and receiver revisions differ"
+    )
+    number = run_number(triggering_run["id"])
+    attempt = run_number(triggering_run["run_attempt"])
+    route = f"/repos/{SITE}/actions/runs/{number}/attempts/{attempt}"
+    tested = api(route)
+    jobs = api(route + "/jobs?per_page=100")
+    require(jobs["total_count"] <= 100, "site Test job envelope exceeded")
+    validate_site_test(tested, jobs["jobs"], source, number, attempt)
+    require(current_main(SITE) == source, "site main has advanced; use the newer run")
+
+
 def validate_site_run(run, number):
     require(str(run["id"]) == number, "site run mismatch")
     require(run["repository"]["full_name"] == SITE, "wrong site repository")
@@ -266,27 +320,20 @@ def validate_site_run(run, number):
     require(
         run["head_sha"] == os.environ["GITHUB_SHA"], "site source changed; requalify"
     )
-    require(run["event"] == "workflow_dispatch", "not an explicit qualification")
-    require(
-        run["status"] == "completed" and run["conclusion"] == "success",
-        "site qualification not successful",
-    )
+    require(run["event"] == "workflow_run", "not an automatic site run")
+    require(run["status"] == "in_progress", "not the current running site workflow")
     require(run["run_attempt"] == 1, "site rerun not accepted")
 
 
 def select_artifact():
-    number = run_number(os.environ["SITE_QUALIFICATION_RUN"])
-    run = api(f"/repos/{SITE}/actions/runs/{number}")
-    validate_site_run(run, number)
-    gates = api(f"/repos/{SITE}/actions/runs/{number}/jobs?per_page=100&filter=latest")
+    number = run_number(os.environ["GITHUB_RUN_ID"])
+    route = f"/repos/{SITE}/actions/runs/{number}"
+    validate_site_run(api(route), number)
+    gates = api(route + "/attempts/1/jobs?per_page=100")
     require(gates["total_count"] <= 100, "site job envelope exceeded")
     for name in ("receiver-checks", "qualify"):
-        matching = [job for job in gates["jobs"] if job["name"] == name]
-        require(
-            len(matching) == 1 and matching[0]["conclusion"] == "success",
-            "site required gate missing or unsuccessful",
-        )
-    listing = api(f"/repos/{SITE}/actions/runs/{number}/artifacts?per_page=100")
+        successful_gate(gates["jobs"], name)
+    listing = api(route + "/artifacts?per_page=100")
     require(listing["total_count"] <= 100, "artifact census exceeds envelope")
     name = "qualified-tetris-" + number
     found = [item for item in listing["artifacts"] if item["name"] == name]
@@ -299,7 +346,7 @@ def select_artifact():
         bool(re.fullmatch("sha256:[0-9a-f]{64}", item["digest"] or "")),
         "missing platform digest",
     )
-    output({"artifact": item["id"], "digest": item["digest"]})
+    output({"artifact": run_number(item["id"]), "digest": item["digest"]})
 
 
 def unpack():
@@ -356,7 +403,7 @@ def unpack():
     require(manifest["siteRepository"] == SITE, "wrong manifest host")
     require(manifest["siteHead"] == os.environ["GITHUB_SHA"], "wrong site source")
     require(
-        manifest["siteRun"] == os.environ["SITE_QUALIFICATION_RUN"],
+        manifest["siteRun"] == os.environ["GITHUB_RUN_ID"],
         "wrong qualified run",
     )
     require(set(manifest["files"]) == FILES, "unexpected file list")
@@ -371,15 +418,49 @@ def unpack():
         if p.is_file()
     }
     require(actual == manifest["files"], "accepted files changed")
+    require(manifest["suites"] == SUITES, "browser census mismatch")
+    proofs = manifest["screenshots"]
+    identities = {(p["project"], p["scope"], p["name"]) for p in proofs}
+    expected = {
+        (project, scope, name)
+        for project in SCREENSHOT_PROJECTS
+        for scope in SCREENSHOT_SCOPES
+        for name in SCREENSHOT_NAMES
+    }
+    require(len(proofs) == 12 and identities == expected, "screenshot census mismatch")
     require(
-        os.environ["PIXELS_REVIEWED"] == os.environ["SITE_QUALIFICATION_RUN"],
-        "pixel review acknowledgment must name this exact site run",
+        json.loads((root / "delivery-proof/report.json").read_text()) == proofs,
+        "screenshot report mismatch",
     )
-    # The publisher named this exact run, so the receipt that is uploaded
-    # for the published release records that the screenshots were inspected.
-    manifest["pixelInspection"] = "ACKNOWLEDGED_BY_PUBLISHER"
-    manifest["pixelInspectionRun"] = os.environ["PIXELS_REVIEWED"]
-    (root / "qualification.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    for proof in proofs:
+        digest = proof["sha256"]
+        require(bool(re.fullmatch("[0-9a-f]{64}", digest)), "invalid screenshot digest")
+        data = (root / "delivery-proof" / (digest + ".png")).read_bytes()
+        require(
+            data[:8] == b"\x89PNG\r\n\x1a\n" and sha(data) == digest,
+            "screenshot bytes mismatch",
+        )
+    require(
+        manifest["pixelInspection"] == "PENDING_EXTERNAL_REVIEW",
+        "unexpected screenshot review claim",
+    )
+
+
+def verify_current():
+    require(
+        os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "not an automatic site run"
+    )
+    require(
+        os.environ["GITHUB_REF"] == "refs/heads/main", "not the exact site main ref"
+    )
+    require(
+        current_main(TETRIS) == revision(os.environ["QUALIFICATION_HEAD"]),
+        "Tetris main moved before publication",
+    )
+    require(
+        current_main(SITE) == revision(os.environ["GITHUB_SHA"]),
+        "site main moved before publication",
+    )
 
 
 def compose():
@@ -407,6 +488,8 @@ if __name__ == "__main__":
 
     actions = {
         "resolve": resolve,
+        "verify-site-test": verify_site_test,
+        "verify-current": verify_current,
         "inventory-before": inventory_before,
         "inventory-after": inventory_after,
         "package": package,

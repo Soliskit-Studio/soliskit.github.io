@@ -1,7 +1,6 @@
-"""Proposed receiver boundaries. Not executed during source preparation."""
+"""Receiver trust, package, and release boundaries."""
 
 import base64
-import copy
 import importlib.util
 import os
 import pathlib
@@ -78,33 +77,111 @@ class ReceiverChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 receiver.run_number(value)
 
-    def test_site_run_is_exact_current_website_source(self):
+    def test_site_test_run_must_match_main_source_and_pass(self):
         run = good_run()
         run.update(
             {
                 "repository": {"full_name": receiver.SITE},
                 "head_repository": {"full_name": receiver.SITE},
-                "event": "workflow_dispatch",
+                "path": ".github/workflows/test.yml",
+            }
+        )
+        jobs = [{"name": "test", "conclusion": "success"}]
+        receiver.validate_site_test(run, jobs, "a" * 40, "123", "1")
+        for change in (
+            {"head_sha": "b" * 40},
+            {"head_branch": "MAIN"},
+            {"head_repository": {"full_name": receiver.TETRIS}},
+            {"path": ".github/workflows/pages.yml"},
+            {"event": "pull_request"},
+            {"event": "workflow_dispatch"},
+            {"conclusion": "failure"},
+            {"run_attempt": 2},
+        ):
+            with self.assertRaises(ValueError):
+                receiver.validate_site_test(run | change, jobs, "a" * 40, "123", "1")
+        for invalid in ([], jobs + jobs, [{"name": "test", "conclusion": "skipped"}]):
+            with self.assertRaises(ValueError):
+                receiver.validate_site_test(run, invalid, "a" * 40, "123", "1")
+
+    def test_automatic_run_resolves_the_exact_successful_site_test_attempt(self):
+        import json
+        import tempfile
+
+        source = "a" * 40
+        run = good_run() | {
+            "repository": {"full_name": receiver.SITE},
+            "head_repository": {"full_name": receiver.SITE},
+            "path": ".github/workflows/test.yml",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "push-test-completed.json"
+            path.write_text(json.dumps({"workflow_run": run}))
+            env = {
+                "GITHUB_EVENT_NAME": "workflow_run",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_SHA": source,
+                "GITHUB_EVENT_PATH": str(path),
+            }
+            with patch.dict(os.environ, env):
+                listing = {
+                    "total_count": 1,
+                    "jobs": [{"name": "test", "conclusion": "success"}],
+                }
+                with patch.object(
+                    receiver, "api", side_effect=[run, listing, {"sha": source}]
+                ) as api:
+                    receiver.verify_site_test()
+                    route = f"/repos/{receiver.SITE}/actions/runs/123/attempts/1"
+                    self.assertEqual(api.call_args_list[0].args, (route,))
+                    self.assertEqual(
+                        api.call_args_list[1].args, (route + "/jobs?per_page=100",)
+                    )
+                with patch.object(
+                    receiver, "api", side_effect=[run, listing, {"sha": "b" * 40}]
+                ):
+                    with self.assertRaises(ValueError):
+                        receiver.verify_site_test()
+
+    def test_site_run_is_current_and_manual_requests_cannot_publish(self):
+        run = good_run()
+        run.update(
+            {
+                "repository": {"full_name": receiver.SITE},
+                "head_repository": {"full_name": receiver.SITE},
+                "status": "in_progress",
+                "event": "workflow_run",
             }
         )
         with patch.dict(os.environ, {"GITHUB_SHA": "a" * 40}):
             receiver.validate_site_run(run, "123")
-            changed = copy.deepcopy(run)
-            changed["head_sha"] = "b" * 40
-            with self.assertRaises(ValueError):
-                receiver.validate_site_run(changed, "123")
+            for change in (
+                {"head_sha": "b" * 40},
+                {"event": "workflow_dispatch"},
+                {"event": "push"},
+                {"event": "pull_request"},
+                {"run_attempt": 2},
+                {"status": "completed"},
+            ):
+                with self.assertRaises(ValueError):
+                    receiver.validate_site_run(run | change, "123")
 
-    def test_site_push_cannot_impersonate_inspected_qualification(self):
-        run = good_run()
-        run.update(
-            {
-                "repository": {"full_name": receiver.SITE},
-                "head_repository": {"full_name": receiver.SITE},
-            }
-        )
-        with patch.dict(os.environ, {"GITHUB_SHA": "a" * 40}):
-            with self.assertRaises(ValueError):
-                receiver.validate_site_run(run, "123")
+    def test_site_or_tetris_tip_drift_blocks_publication(self):
+        env = {
+            "GITHUB_EVENT_NAME": "workflow_run",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_SHA": "a" * 40,
+            "QUALIFICATION_HEAD": "b" * 40,
+        }
+        with patch.dict(os.environ, env):
+            with patch.object(
+                receiver, "current_main", side_effect=["b" * 40, "a" * 40]
+            ):
+                receiver.verify_current()
+            for pair in (("c" * 40, "a" * 40), ("b" * 40, "c" * 40)):
+                with patch.object(receiver, "current_main", side_effect=pair):
+                    with self.assertRaises(ValueError):
+                        receiver.verify_current()
 
     def test_missing_expired_ambiguous_or_undigested_artifact(self):
         site = good_run()
@@ -112,7 +189,8 @@ class ReceiverChecks(unittest.TestCase):
             {
                 "repository": {"full_name": receiver.SITE},
                 "head_repository": {"full_name": receiver.SITE},
-                "event": "workflow_dispatch",
+                "event": "workflow_run",
+                "status": "in_progress",
             }
         )
         artifact = {
@@ -140,7 +218,7 @@ class ReceiverChecks(unittest.TestCase):
                 {"total_count": len(artifacts), "artifacts": artifacts},
             ]
             with patch.dict(
-                os.environ, {"GITHUB_SHA": "a" * 40, "SITE_QUALIFICATION_RUN": "123"}
+                os.environ, {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "123"}
             ):
                 with patch.object(receiver, "api", side_effect=responses):
                     with self.assertRaises(ValueError):
@@ -183,13 +261,17 @@ class ReceiverChecks(unittest.TestCase):
             finally:
                 os.chdir(old)
 
-    def test_changed_distribution_and_missing_pixel_review(self):
+    def test_exact_distribution_and_twelve_screenshots_stay_bound(self):
         import hashlib
         import json
         import tempfile
         import zipfile
 
-        for changed, reviewed in ((True, "123"), (False, "456")):
+        for changed, dropped, succeeds in (
+            (True, False, False),
+            (False, True, False),
+            (False, False, True),
+        ):
             with tempfile.TemporaryDirectory() as folder:
                 old = os.getcwd()
                 try:
@@ -198,7 +280,25 @@ class ReceiverChecks(unittest.TestCase):
                         name: hashlib.sha256(b"checked").hexdigest()
                         for name in receiver.FILES
                     }
+                    data = base64.b64decode(PNG)
+                    digest = hashlib.sha256(data).hexdigest()
+                    proofs = [
+                        {
+                            "project": project,
+                            "scope": scope,
+                            "name": name,
+                            "sha256": digest,
+                        }
+                        for project in receiver.SCREENSHOT_PROJECTS
+                        for scope in receiver.SCREENSHOT_SCOPES
+                        for name in receiver.SCREENSHOT_NAMES
+                    ]
+                    if dropped:
+                        proofs.pop()
                     manifest = {
+                        "suites": receiver.SUITES,
+                        "screenshots": proofs,
+                        "pixelInspection": "PENDING_EXTERNAL_REVIEW",
                         "siteRepository": receiver.SITE,
                         "siteHead": "a" * 40,
                         "siteRun": "123",
@@ -208,6 +308,10 @@ class ReceiverChecks(unittest.TestCase):
                     }
                     with zipfile.ZipFile("artifact.zip", "w") as archive:
                         archive.writestr("qualification.json", json.dumps(manifest))
+                        archive.writestr(
+                            "delivery-proof/report.json", json.dumps(proofs)
+                        )
+                        archive.writestr(f"delivery-proof/{digest}.png", data)
                         for name in receiver.FILES:
                             archive.writestr(
                                 "dist/" + name,
@@ -223,8 +327,7 @@ class ReceiverChecks(unittest.TestCase):
                         {
                             "ARTIFACT_DIGEST": "sha256:" + digest,
                             "GITHUB_SHA": "a" * 40,
-                            "SITE_QUALIFICATION_RUN": "123",
-                            "PIXELS_REVIEWED": reviewed,
+                            "GITHUB_RUN_ID": "123",
                         },
                     ):
                         with (
@@ -233,8 +336,17 @@ class ReceiverChecks(unittest.TestCase):
                                 receiver, "api", return_value={"sha": "b" * 40}
                             ),
                         ):
-                            with self.assertRaises(ValueError):
+                            if succeeds:
                                 receiver.unpack()
+                                receipt = pathlib.Path(
+                                    "accepted-tetris/qualification.json"
+                                )
+                                self.assertEqual(
+                                    json.loads(receipt.read_text()), manifest
+                                )
+                            else:
+                                with self.assertRaises(ValueError):
+                                    receiver.unpack()
                 finally:
                     os.chdir(old)
 
