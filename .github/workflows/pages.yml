@@ -79,7 +79,7 @@ jobs:
       - name: Install the locked dependencies
         working-directory: tetris-source
         run: |
-          npm install --global npm@12.2.0
+          npm install --global npm@12.2.3
           npm ci --ignore-scripts
       - name: Build the distribution
         working-directory: tetris-source
