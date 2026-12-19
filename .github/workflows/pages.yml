@@ -40,8 +40,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
       - run: python3 -m unittest discover -s .github/tests -p 'test_*.py'
-      - run: python3 -m pip install ruff==0.17.4
+      - run: python3 -m pip install ruff==0.17.8
       - run: ruff check .github/scripts/tetris_release.py .github/tests
       - run: ruff format --check .github/scripts/tetris_release.py .github/tests
 
