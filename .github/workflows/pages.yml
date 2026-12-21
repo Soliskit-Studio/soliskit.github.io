@@ -94,7 +94,7 @@ jobs:
       - name: Install the locked dependencies
         working-directory: tetris-source
         run: |
-          npm install --global npm@12.2.3
+          "${GITHUB_WORKSPACE}/.github/scripts/install-pinned-npm.sh"
           npm ci --ignore-scripts
       - name: Build the distribution
         working-directory: tetris-source
