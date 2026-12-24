@@ -29,4 +29,6 @@ To preview the page, serve the repository root, for example with `python3 -m htt
 
 ## Publish
 
-After the Test workflow passes for a push to the site's `main` branch, `.github/workflows/pages.yml` qualifies the current Tetris `main`. If qualification succeeds, the workflow builds the site with Jekyll, adds Tetris at `/tetris`, and publishes to GitHub Pages. Pull requests run checks without publishing.
+A successful Test run for a push to the site's `main` branch starts the Pages release workflow (`.github/workflows/pages.yml`). Only the first attempt of that Pages run can publish. It qualifies the current Tetris `main`, builds the site with Jekyll, adds Tetris at `/tetris`, and publishes to GitHub Pages if the release checks pass.
+
+An exact-revision qualification request from Tetris does not build or publish the site. Pull requests run checks without publishing.
