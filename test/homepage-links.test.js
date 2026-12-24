@@ -20,3 +20,11 @@ void test('the homepage links to both repositories and the Tetris game', async (
     assert.ok(links.has(destination), `missing link to ${destination}`)
   }
 })
+
+void test('each Source link names its project for screen readers', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8')
+  const labels = [...html.matchAll(/<a\b[^>]*class="source"[^>]*>/gi)].map(
+    ([anchor]) => /\saria-label="([^"]*)"/.exec(anchor)?.[1]
+  )
+  assert.deepEqual(labels, ['Source code for Tetris', 'Source code for Pinto'])
+})
