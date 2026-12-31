@@ -143,7 +143,7 @@ class ReceiverChecks(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         receiver.verify_site_test()
 
-    def test_site_run_is_current_and_manual_requests_cannot_publish(self):
+    def test_site_run_is_current_and_matches_its_own_event(self):
         run = good_run()
         run.update(
             {
@@ -153,7 +153,8 @@ class ReceiverChecks(unittest.TestCase):
                 "event": "workflow_run",
             }
         )
-        with patch.dict(os.environ, {"GITHUB_SHA": "a" * 40}):
+        env = {"GITHUB_SHA": "a" * 40, "GITHUB_EVENT_NAME": "workflow_run"}
+        with patch.dict(os.environ, env):
             receiver.validate_site_run(run, "123")
             for change in (
                 {"head_sha": "b" * 40},
@@ -166,6 +167,63 @@ class ReceiverChecks(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     receiver.validate_site_run(run | change, "123")
 
+    def test_only_a_request_naming_an_exact_tetris_run_can_publish(self):
+        import json
+        import tempfile
+
+        source = "a" * 40
+        run = good_run() | {
+            "repository": {"full_name": receiver.SITE},
+            "head_repository": {"full_name": receiver.SITE},
+            "path": ".github/workflows/test.yml",
+        }
+        listing = {
+            "total_count": 1,
+            "jobs": [{"name": "test", "conclusion": "success"}],
+        }
+        named = {"tetris_sha": "b" * 40, "tetris_test_run_id": "9"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "dispatch.json"
+            env = {
+                "GITHUB_EVENT_NAME": "workflow_dispatch",
+                "GITHUB_REF": "refs/heads/main",
+                "GITHUB_SHA": source,
+                "GITHUB_EVENT_PATH": str(path),
+            }
+            with patch.dict(os.environ, env):
+                path.write_text(json.dumps({"inputs": named}))
+                responses = [{"workflow_runs": [run]}, run, listing, {"sha": source}]
+                with patch.object(receiver, "api", side_effect=responses) as api:
+                    receiver.verify_site_test()
+                    self.assertIn("head_sha=" + source, api.call_args_list[0].args[0])
+                failed = run | {"conclusion": "failure"}
+                for responses in (
+                    [{"workflow_runs": []}],
+                    [{"workflow_runs": [failed]}, failed, listing],
+                    [{"workflow_runs": [run]}, run, listing, {"sha": "c" * 40}],
+                ):
+                    with patch.object(receiver, "api", side_effect=responses):
+                        with self.assertRaises(ValueError):
+                            receiver.verify_site_test()
+                for inputs in (
+                    None,
+                    {},
+                    {"tetris_sha": "b" * 40},
+                    {"tetris_test_run_id": "9"},
+                ):
+                    path.write_text(json.dumps({"inputs": inputs}))
+                    with self.assertRaises(ValueError):
+                        receiver.release_event()
+            for change in (
+                {"GITHUB_EVENT_NAME": "pull_request"},
+                {"GITHUB_EVENT_NAME": "push"},
+                {"GITHUB_REF": "refs/heads/feature"},
+            ):
+                path.write_text(json.dumps({"inputs": named}))
+                with patch.dict(os.environ, env | change):
+                    with self.assertRaises(ValueError):
+                        receiver.release_event()
+
     def test_site_or_tetris_tip_drift_blocks_publication(self):
         env = {
             "GITHUB_EVENT_NAME": "workflow_run",
@@ -173,7 +231,7 @@ class ReceiverChecks(unittest.TestCase):
             "GITHUB_SHA": "a" * 40,
             "QUALIFICATION_HEAD": "b" * 40,
         }
-        with patch.dict(os.environ, env):
+        with patch.dict(os.environ, env), patch.object(receiver, "release_event"):
             with patch.object(
                 receiver, "current_main", side_effect=["b" * 40, "a" * 40]
             ):
@@ -217,9 +275,12 @@ class ReceiverChecks(unittest.TestCase):
                 },
                 {"total_count": len(artifacts), "artifacts": artifacts},
             ]
-            with patch.dict(
-                os.environ, {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "123"}
-            ):
+            env = {
+                "GITHUB_EVENT_NAME": "workflow_run",
+                "GITHUB_SHA": "a" * 40,
+                "GITHUB_RUN_ID": "123",
+            }
+            with patch.dict(os.environ, env), patch.object(receiver, "release_event"):
                 with patch.object(receiver, "api", side_effect=responses):
                     with self.assertRaises(ValueError):
                         receiver.select_artifact()
