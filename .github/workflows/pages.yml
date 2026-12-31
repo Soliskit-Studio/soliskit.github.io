@@ -22,10 +22,13 @@ permissions:
   actions: read
 
 # Only an eligible release can replace a pending release. Other Test
-# completions must not occupy the production concurrency group.
+# completions must not occupy the production concurrency group. A request that
+# names an exact Tetris run publishes, so it shares that group.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) ||
+    github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' &&
+    inputs.tetris_sha != '' && inputs.tetris_test_run_id != '' && 'pages-release-main' ||
     github.event_name == 'workflow_dispatch' && 'pages-tetris-qualification' ||
     github.event_name == 'workflow_run' && github.run_attempt == '1' && github.ref == 'refs/heads/main' &&
     github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
@@ -69,7 +72,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify the successful site Test belongs to this exact main commit
-        if: github.event_name == 'workflow_run'
+        if: >-
+          github.event_name == 'workflow_run' ||
+          (inputs.tetris_sha != '' && inputs.tetris_test_run_id != '')
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/tetris_release.py verify-site-test
@@ -144,10 +149,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Record screenshot evidence
-        run: echo 'The exact qualification and its 12 screenshots are attached to this run. Site main runs publish only after all checks pass. Tetris requests qualify without publishing.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'The exact qualification and its 12 screenshots are attached to this run. Site main runs and exact Tetris requests publish only after all checks pass.' >> "$GITHUB_STEP_SUMMARY"
 
   build:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' && github.run_attempt == '1'
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      (github.event_name == 'workflow_run' ||
+      (github.event_name == 'workflow_dispatch' &&
+      inputs.tetris_sha != '' && inputs.tetris_test_run_id != ''))
     needs: [receiver-checks, qualify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -201,7 +210,11 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_run' && github.run_attempt == '1'
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      (github.event_name == 'workflow_run' ||
+      (github.event_name == 'workflow_dispatch' &&
+      inputs.tetris_sha != '' && inputs.tetris_test_run_id != ''))
     needs: [build, qualify]
     runs-on: ubuntu-latest
     timeout-minutes: 10

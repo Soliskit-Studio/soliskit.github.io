@@ -288,19 +288,43 @@ def successful_gate(jobs, name):
     )
 
 
-def verify_site_test():
-    require(
-        os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "not an automatic site run"
-    )
+def release_event():
+    """Return the event payload of a run that may publish."""
+    name = os.environ["GITHUB_EVENT_NAME"]
+    require(name in ("workflow_run", "workflow_dispatch"), "not a release event")
     require(
         os.environ["GITHUB_REF"] == "refs/heads/main", "not the exact site main ref"
     )
     event = json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    triggering_run = event["workflow_run"]
-    source = revision(os.environ["GITHUB_SHA"])
-    require(
-        triggering_run["head_sha"] == source, "site Test and receiver revisions differ"
+    if name == "workflow_dispatch":
+        inputs = event.get("inputs") or {}
+        require(
+            bool(inputs.get("tetris_sha")) and bool(inputs.get("tetris_test_run_id")),
+            "request names no exact Tetris run",
+        )
+    return event
+
+
+def latest_site_test(source):
+    runs = api(
+        f"/repos/{SITE}/actions/workflows/test.yml/runs"
+        f"?event=push&branch=main&head_sha={source}&per_page=1"
     )
+    require(len(runs["workflow_runs"]) == 1, "no site Test run for this main commit")
+    return runs["workflow_runs"][0]
+
+
+def verify_site_test():
+    event = release_event()
+    source = revision(os.environ["GITHUB_SHA"])
+    if os.environ["GITHUB_EVENT_NAME"] == "workflow_run":
+        triggering_run = event["workflow_run"]
+        require(
+            triggering_run["head_sha"] == source,
+            "site Test and receiver revisions differ",
+        )
+    else:
+        triggering_run = latest_site_test(source)
     number = run_number(triggering_run["id"])
     attempt = run_number(triggering_run["run_attempt"])
     route = f"/repos/{SITE}/actions/runs/{number}/attempts/{attempt}"
@@ -320,12 +344,13 @@ def validate_site_run(run, number):
     require(
         run["head_sha"] == os.environ["GITHUB_SHA"], "site source changed; requalify"
     )
-    require(run["event"] == "workflow_run", "not an automatic site run")
+    require(run["event"] == os.environ["GITHUB_EVENT_NAME"], "wrong site run event")
     require(run["status"] == "in_progress", "not the current running site workflow")
     require(run["run_attempt"] == 1, "site rerun not accepted")
 
 
 def select_artifact():
+    release_event()
     number = run_number(os.environ["GITHUB_RUN_ID"])
     route = f"/repos/{SITE}/actions/runs/{number}"
     validate_site_run(api(route), number)
@@ -447,12 +472,7 @@ def unpack():
 
 
 def verify_current():
-    require(
-        os.environ["GITHUB_EVENT_NAME"] == "workflow_run", "not an automatic site run"
-    )
-    require(
-        os.environ["GITHUB_REF"] == "refs/heads/main", "not the exact site main ref"
-    )
+    release_event()
     require(
         current_main(TETRIS) == revision(os.environ["QUALIFICATION_HEAD"]),
         "Tetris main moved before publication",
